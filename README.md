@@ -2,7 +2,7 @@
 
 A low-cost, cable-driven 5-DOF arm with a 3-claw gripper for glovebox work. Every motor and all electronics sit outside the box; only sheathed cables pass through a sealed wall plate. Built as a digital prototype for a winternship project: Fusion 360 CAD and motion study, static stress FEA, a torque budget, a 4-sheet electrical design, an Xbox-controller teleoperation concept, and a priced BOM.
 
-**[Open the interactive viewer](glovebox-telemanipulator/index.html)** · **[Read the design document](docs/DESIGN.md)**
+**[Open the interactive viewer](https://JonathanPersaud06.github.io/glovebox-telemanipulator/)** · **[Read the design document](docs/DESIGN.md)**
 
 ![Native Fusion model in the floor-pick pose](docs/img/cad_native_floor_pick.png)
 
