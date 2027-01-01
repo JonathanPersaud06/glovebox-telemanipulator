@@ -4,7 +4,7 @@ A low-cost, cable-driven 5-DOF arm with a 3-claw gripper for glovebox work. Ever
 
 **[Open the interactive viewer](https://JonathanPersaud06.github.io/glovebox-telemanipulator/)** · **[Read the design document](docs/DESIGN.md)**
 
-![Native Fusion model in the floor-pick pose](docs/img/cad_native_floor_pick.png)
+![Native Fusion model in the floor-pick pose](glovebox-telemanipulator/docs/img/cad_concept_full_system.png)
 
 ## Try the arm in your browser
 
