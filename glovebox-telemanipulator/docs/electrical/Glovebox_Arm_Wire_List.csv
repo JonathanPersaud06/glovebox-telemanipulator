@@ -1,0 +1,37 @@
+Wire ID,From,To,Net,Gauge (AWG),Color,Notes
+W01,J1 L,PS1 L,AC_L,16,Brown,Through inlet switch + 8 A T fuse
+W02,J1 N,PS1 N,AC_N,16,Blue,
+W03,J1 PE,PS1 FG + chassis stud,PE,16,Green/yellow,Bond enclosure chassis here
+W04,PS1 +V,CB1 line,+12V_PSU,8,Red,
+W05,CB1 load,K2 line,+12V_MAIN,8,Red,
+W06,K2 load,FB1 common bus,+12V_SW,8,Red,
+W07,PS1 -V,Star point,0V,8,Black,All 0 V returns land at star point
+W08,Star point,FB1 0 V bus,0V_BUS,8,Black,
+W09,FB1 F1,M1 V+,12V_J1,12,Red,30 A fuse
+W10,FB1 F2,M2 V+,12V_J2,12,Red,40 A fuse
+W11,FB1 F3,M3 V+,12V_J3,12,Red,30 A fuse
+W12,FB1 F4,M4 V+,12V_J4,12,Red,20 A fuse
+W13,FB1 F5,M5 V+,12V_J5,12,Red,20 A fuse
+W14,FB1 F6,M6 V+,12V_GRIP,12,Red,20 A fuse
+W15-W20,FB1 0 V bus,M1-M6 V-,0V_BUS,12,Black,One per controller
+W21-W38,M1-M6 A/B/C,MOT1-MOT6 A/B/C,PHASE,12,Factory leads,Anderson Powerpole 45 A
+W39-W44,M1-M6 ENCODER,MOT1-MOT6 ENCODER,ENC,Factory,Factory,NEO sensor cable (required)
+W45,CB1 load (+12V_MAIN),F7 in,+12V_MAIN,18,Red,Logic supply branch
+W46,F7 out,U1 VIN,+12V_LOGIC,18,Red,5 A fuse
+W47,U1 GND,Star point,0V,18,Black,
+W48,U1 +5V,U3/U4 VCC only,+5V,22,Orange,Never to the DevKit 5V pin
+W49,+12V_MAIN,F8 in,+12V_MAIN,18,Red,Control fuse branch
+W50,F8 out,S1a COM,+12V_CTRL,18,Violet,2 A fuse
+W51,S1a NC,S2 COM + K1a COM,ESTOP_OK,18,Violet,
+W52,S2 NO + K1a NO,K1 coil +,K1_COIL,18,Violet,D1 1N4007 across coil
+W53,+12V_CTRL,K1b COM,+12V_CTRL,18,Violet,
+W54,K1b NO,K2 coil +,K2_COIL,18,Violet,D2 1N4007 across coil
+W55,K1 coil - / K2 coil -,Star point,0V,18,Black,
+W56,S1b COM,U2 GPIO19 (R9 pull-up),ESTOP_SENSE,24,Blue,Dry contact; 3.3 V only
+W57,S1b NC,GND,GND,24,Black,
+W58,+12V_SW,R10 (divider) to GPIO18,DRIVE_SENSE,24,Red,10k/2.7k divider on controller board
+W59-W64,U3/U4 outputs (via R1-R6),M1-M6 PWM pin 1,PWM_J1..PWM_GRIP,24,White,3-wire servo lead; pin 2 = GND
+W65-W70,U5 SD0/SC0..SD5/SC5,ENC1-ENC6 SDA/SCL,ENCn_I2C,24,Shielded 4-core,Include +3V3 and GND; max 1 m
+W71,GP1 Xbox controller,PC1 laptop USB,USB,Cable,Factory,Wired controller
+W72,PC1 laptop USB,U6 isolator upstream,USB,Cable,USB-A cable,
+W73,U6 isolator downstream,U2 USB port,USB,Cable,USB cable ≤ 1 m,Powers the ESP32 (isolated 5 V)

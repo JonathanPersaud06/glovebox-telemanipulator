@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glovebox Telemanipulator: Kinematics &amp; Reach Viewer</title>
+<style>
+  :root { --accent:#E8590C; --ink:#111827; --muted:#6B7280; --line:#E5E7EB; --bg:#F6F7F9; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  #app { display:flex; height:100%; }
+  #view { flex:1; position:relative; min-width:0; }
+  canvas { width:100%; height:100%; display:block; cursor:grab; touch-action:none; }
+  canvas:active { cursor:grabbing; }
+  #banner { position:absolute; left:16px; top:14px; right:16px; pointer-events:none; }
+  #banner .tag { display:inline-block; background:#FFF7ED; color:#9A3412; border:1px solid #FDBA74; border-radius:6px; padding:6px 10px; font-size:12.5px; font-weight:600; }
+  #banner h1 { margin:8px 0 0; font-size:20px; }
+  #hint { position:absolute; left:16px; bottom:12px; font-size:12px; color:var(--muted); }
+  #panel { width:340px; flex:none; overflow-y:auto; background:#fff; border-left:1px solid var(--line); padding:18px 18px 24px; }
+  h2 { font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--accent); margin:18px 0 10px; }
+  h2:first-child { margin-top:0; }
+  .row { margin-bottom:12px; }
+  .row label { display:flex; justify-content:space-between; font-size:13.5px; font-weight:600; margin-bottom:4px; }
+  .row label span.v { font-variant-numeric:tabular-nums; color:var(--muted); font-weight:500; }
+  .row small { display:block; color:var(--muted); font-size:11.5px; margin-top:1px; }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  .btns { display:flex; flex-wrap:wrap; gap:6px; }
+  button { font:inherit; font-size:12.5px; padding:6px 10px; border:1px solid var(--line); background:#fff; border-radius:6px; cursor:pointer; }
+  button:hover { border-color:var(--accent); color:var(--accent); }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  button.primary:hover { color:#fff; filter:brightness(1.05); }
+  .readout { font-variant-numeric:tabular-nums; font-size:13px; background:var(--bg); border-radius:8px; padding:10px 12px; line-height:1.6; }
+  #status { margin-top:8px; font-size:13px; font-weight:600; padding:8px 10px; border-radius:8px; }
+  #status.ok { background:#ECFDF5; color:#065F46; }
+  #status.bad { background:#FEF2F2; color:#991B1B; }
+  .note { font-size:11.5px; color:var(--muted); line-height:1.5; margin-top:14px; }
+  .check { font-size:13px; display:flex; align-items:center; gap:6px; margin-top:8px; }
+  @media (max-width: 760px) { #app { flex-direction:column; } #view { height:55vh; flex:none; } #panel { width:auto; border-left:none; border-top:1px solid var(--line); } #banner h1 { font-size:15px; } #banner .tag { font-size:11px; } #hint { display:none; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="view">
+    <canvas id="c"></canvas>
+    <div id="banner">
+      <span class="tag">Kinematics &amp; reach mock-up only · no physics, dynamics, cable or FEA solver</span>
+      <h1>Glovebox Telemanipulator · 5-DOF Arm Viewer</h1>
+    </div>
+    <div id="hint">Drag to orbit · scroll or pinch to zoom · right-drag or Shift-drag to pan</div>
+  </div>
+  <div id="panel">
+    <h2>Joints</h2>
+    <div id="sliders"></div>
+    <h2>Poses</h2>
+    <div class="btns" id="presets"></div>
+    <div class="btns" style="margin-top:6px">
+      <button class="primary" id="tour">Play pose tour</button>
+      <button id="resetView">Reset view</button>
+    </div>
+    <label class="check"><input type="checkbox" id="trace"> Trace gripper tip path</label>
+    <label class="check"><input type="checkbox" id="walls" checked> Show glovebox walls</label>
+    <h2>Gripper tip</h2>
+    <div class="readout" id="tip"></div>
+    <div id="status"></div>
+    <p class="note">Dimensions come from the native Fusion 360 model (mm, Z up; floor z = 0; back wall inner face y = +200; the arm reaches toward the glove ports at −Y). Glovebox interior 900 × 760 × 750 mm. The envelope check tests the corners of each arm part against the box walls; self-collision and cable behavior are covered by the Fusion motion study, not here.</p>
+    <p class="note"><b>What this viewer shows:</b> the joint limits alone do not keep the arm inside the box. Level and straight ahead, J3 past about 170 mm puts the fingertips through the window plane, and yaw past about 70° with the arm level reaches a side wall. The controller's pose-dependent soft limits (encoder check in the ESP32 loop) are what keep the arm inside the box.</p>
+  </div>
+</div>
+<script>
+"use strict";
+// ---------- joint definitions (limits match the Fusion model) ----------
+const JOINTS = [
+  { id:'j1', name:'J1 · Base yaw',       min:-120, max:120, unit:'°',  val:0,  note:'Turntable about the vertical axis' },
+  { id:'j2', name:'J2 · Shoulder pitch', min:-40,  max:60,  unit:'°',  val:0,  note:'+ raises the arm, − lowers it' },
+  { id:'j3', name:'J3 · Telescope',      min:0,    max:200, unit:' mm',val:0,  note:'Inner stage slides out of the outer stage' },
+  { id:'j4', name:'J4 · Wrist pitch',    min:-90,  max:90,  unit:'°',  val:0,  note:'+ tilts the gripper up' },
+  { id:'j5', name:'J5 · Wrist roll',     min:-180, max:180, unit:'°',  val:0,  note:'Rolls the gripper about its axis' },
+  { id:'g',  name:'Gripper',             min:0,    max:100, unit:'% open', val:40, note:'3-claw, self-centering' },
+];
+const PRESETS = {
+  'Home':        { j1:0,  j2:0,   j3:0,   j4:0,   j5:0,  g:40 },
+  'Forward reach': { j1:0, j2:0,  j3:170, j4:0,   j5:0,  g:60 },
+  'Floor pick':  { j1:25, j2:-20, j3:200, j4:-40, j5:0,  g:80 },
+  'High, side':  { j1:60, j2:45,  j3:120, j4:-30, j5:60, g:20 },
+  'Left port':   { j1:-35,j2:-10, j3:120, j4:-20, j5:-45,g:70 },
+};
+const BOX = { xmin:-450, xmax:450, ymin:-560, ymax:200, zmin:0, zmax:750 };
+const D2R = Math.PI/180;
+
+// ---------- small matrix library (column-major 4x4) ----------
+const M4 = {
+  I(){ return [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]; },
+  mul(a,b){ const o=new Array(16); for(let c=0;c<4;c++) for(let r=0;r<4;r++){ let s=0; for(let k=0;k<4;k++) s+=a[k*4+r]*b[c*4+k]; o[c*4+r]=s; } return o; },
+  T(x,y,z){ const m=M4.I(); m[12]=x; m[13]=y; m[14]=z; return m; },
+  S(x,y,z){ return [x,0,0,0, 0,y,0,0, 0,0,z,0, 0,0,0,1]; },
+  Rx(a){ const c=Math.cos(a), s=Math.sin(a); return [1,0,0,0, 0,c,s,0, 0,-s,c,0, 0,0,0,1]; },
+  Ry(a){ const c=Math.cos(a), s=Math.sin(a); return [c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]; },
+  Rz(a){ const c=Math.cos(a), s=Math.sin(a); return [c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1]; },
+  about(p,R){ return M4.mul(M4.T(p[0],p[1],p[2]), M4.mul(R, M4.T(-p[0],-p[1],-p[2]))); },
+  pt(m,p){ return [m[0]*p[0]+m[4]*p[1]+m[8]*p[2]+m[12], m[1]*p[0]+m[5]*p[1]+m[9]*p[2]+m[13], m[2]*p[0]+m[6]*p[1]+m[10]*p[2]+m[14]]; },
+  persp(fov,asp,n,f){ const t=1/Math.tan(fov/2); return [t/asp,0,0,0, 0,t,0,0, 0,0,(f+n)/(n-f),-1, 0,0,2*f*n/(n-f),0]; },
+  look(e,c,u){ const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]], cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+    const nz=v=>{const l=Math.hypot(...v); return v.map(x=>x/l);}; const z=nz(sub(e,c)), x=nz(cr(u,z)), y=cr(z,x);
+    return [x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0, -(x[0]*e[0]+x[1]*e[1]+x[2]*e[2]), -(y[0]*e[0]+y[1]*e[1]+y[2]*e[2]), -(z[0]*e[0]+z[1]*e[1]+z[2]*e[2]), 1]; },
+  normal(m){ // inverse-transpose of upper 3x3
+    const a=m[0],b=m[1],c=m[2],d=m[4],e=m[5],f=m[6],g=m[8],h=m[9],i=m[10];
+    const A=e*i-f*h, B=-(d*i-f*g), C=d*h-e*g, det=a*A+b*B+c*C||1;
+    return [A/det,B/det,C/det, -(b*i-c*h)/det,(a*i-c*g)/det,-(a*h-b*g)/det, (b*f-c*e)/det,-(a*f-c*d)/det,(a*e-b*d)/det]; },
+};
+
+// ---------- geometry: arm parts in zero-pose world coordinates (mm) ----------
+// box: [link, cx,cy,cz, sx,sy,sz, color]; cyl: [link, axis, x,y,z (start), length, r, color]
+const C = { dark:'#2B2F36', steelDk:'#4B5563', orange:'#E8590C', gray:'#9CA3AF', light:'#D1D5DB', steel:'#94A3B8', blue:'#2563EB', blue2:'#3B82F6', navy:'#1E3A8A' };
+const BOXES = [
+  [0, 0,80,5,     220,220,10, C.dark],
+  [1, 0,80,65,    56,56,6,    C.gray],
+  [1, 0,80,154,   50,50,172,  C.orange],
+  [1, 0,80,236,   76,50,8,    C.gray],
+  [1, 34,80,298.5, 8,90,133,  C.gray],
+  [1, -34,80,298.5,8,90,133,  C.gray],
+  [2, 0,-25,320,  40,350,40,  C.light],
+  [2, 0,-193,320, 52,14,52,   C.gray],
+  [2, 0,143,320,  52,14,52,   C.gray],
+  [3, 0,-95,320,  34,270,34,  C.steel],
+  [3, 20,-245,320, 6,50,40,   C.steelDk],
+  [3, -20,-245,320,6,50,40,   C.steelDk],
+  [4, 0,-282.5,320, 32,55,36, C.blue2],
+];
+const CYLS = [
+  [0, 'z', 0,80,10,    40, 62, C.steelDk],
+  [1, 'z', 0,80,50,    12, 75, C.orange],
+  [2, 'x', -30,80,320, 60, 24, C.steelDk],
+  [4, 'x', -17,-250,320, 34, 17, C.blue],
+  [5, 'y', 0,-310,320, -8, 28, C.navy],
+  [5, 'y', 0,-318,320, -12, 36, C.orange],
+];
+// fingers: defined in a local frame (axis along Y through x=0,z=0), rotated about Y by 0/120/240 deg
+const FINGER_BOXES = [ [0,-357.5,26, 10,55,14, C.orange], [0,-380,14, 9,10,12, C.navy] ];
+const FINGER_ANGLES = [0,120,240];
+const TIP_LOCAL = [0,-385,320];   // gripper tip on the roll axis (link 5)
+
+function jointFrames(q){
+  const F = [];
+  F[0] = M4.I();
+  F[1] = M4.about([0,80,0], M4.Rz(q.j1*D2R));
+  F[2] = M4.mul(F[1], M4.about([0,80,320], M4.Rx(-q.j2*D2R)));         // + = arm up
+  F[3] = M4.mul(F[2], M4.T(0,-q.j3,0));
+  F[4] = M4.mul(F[3], M4.about([0,-250,320], M4.Rx(-q.j4*D2R)));       // + = gripper up
+  F[5] = M4.mul(F[4], M4.about([0,-310,320], M4.Ry(q.j5*D2R)));
+  const open = -(q.g/100)*28*D2R;
+  F.fingers = FINGER_ANGLES.map(a => M4.mul(F[5], M4.mul(M4.T(0,0,320), M4.mul(M4.Ry(a*D2R), M4.about([0,-330,26], M4.Rx(open))))));
+  return F;
+}
+function boxModel(F, b){ return M4.mul(F, M4.mul(M4.T(b[1],b[2],b[3]), M4.S(b[4],b[5],b[6]))); }
+function fingerModel(Ff, b){ return M4.mul(Ff, M4.mul(M4.T(b[0],b[1],b[2]), M4.S(b[3],b[4],b[5]))); }
+function cylModel(F, c){
+  const [link,ax,x,y,z,len,r] = c;
+  let R = M4.I();                       // unit cylinder runs along +Z from 0..1
+  if (ax==='x') R = M4.Ry(Math.PI/2);   // +Z -> +X
+  if (ax==='y') R = M4.Rx(-Math.PI/2);  // +Z -> +Y
+  return M4.mul(F, M4.mul(M4.T(x,y,z), M4.mul(R, M4.S(r,r,len))));
+}
+
+// ---------- envelope check ----------
+const CORNERS = []; for (const sx of [-.5,.5]) for (const sy of [-.5,.5]) for (const sz of [-.5,.5]) CORNERS.push([sx,sy,sz]);
+function envelopeCheck(F){
+  const hits = new Set(); const tol = 0.5;
+  const test = p => {
+    if (p[2] < BOX.zmin - tol) hits.add('floor');
+    if (p[2] > BOX.zmax + tol) hits.add('roof');
+    if (p[1] < BOX.ymin - tol) hits.add('front wall / window');
+    if (p[1] > BOX.ymax + tol) hits.add('back wall');
+    if (p[0] < BOX.xmin - tol || p[0] > BOX.xmax + tol) hits.add('side wall');
+  };
+  for (const b of BOXES) if (b[0] >= 2) { const m = boxModel(F[b[0]], b); CORNERS.forEach(c => test(M4.pt(m,c))); }
+  for (const Ff of F.fingers) for (const b of FINGER_BOXES) { const m = fingerModel(Ff, b); CORNERS.forEach(c => test(M4.pt(m,c))); }
+  for (const c of CYLS) if (c[0] >= 2) { const m = cylModel(F[c[0]], c);
+    for (let k=0;k<8;k++){ const a=k*Math.PI/4; test(M4.pt(m,[Math.cos(a),Math.sin(a),0])); test(M4.pt(m,[Math.cos(a),Math.sin(a),1])); } }
+  return [...hits];
+}
+
+// ---------- WebGL setup ----------
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl', { antialias:true });
+if (!gl) { document.getElementById('banner').innerHTML += '<p style="color:#991B1B">WebGL is not available in this browser.</p>'; }
+const VS = `attribute vec3 aP; attribute vec3 aN; uniform mat4 uMVP; uniform mat3 uNM; varying vec3 vN;
+  void main(){ vN = normalize(uNM * aN); gl_Position = uMVP * vec4(aP,1.0); }`;
+const FS = `precision mediump float; varying vec3 vN; uniform vec4 uC; uniform float uLit; uniform vec3 uL1; uniform vec3 uL2;
+  void main(){ vec3 n = normalize(vN); float d = 0.55*max(dot(n,uL1),0.0) + 0.25*max(dot(n,uL2),0.0) + 0.38;
+    vec3 col = mix(uC.rgb, uC.rgb*d, uLit); gl_FragColor = vec4(min(col,1.0), uC.a); }`;
+function sh(type, src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s); if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s; }
+const prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER,VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER,FS)); gl.linkProgram(prog); gl.useProgram(prog);
+const loc = { aP:gl.getAttribLocation(prog,'aP'), aN:gl.getAttribLocation(prog,'aN'), uMVP:gl.getUniformLocation(prog,'uMVP'), uNM:gl.getUniformLocation(prog,'uNM'),
+  uC:gl.getUniformLocation(prog,'uC'), uLit:gl.getUniformLocation(prog,'uLit'), uL1:gl.getUniformLocation(prog,'uL1'), uL2:gl.getUniformLocation(prog,'uL2') };
+
+function mesh(pos, nor, mode){ const b1=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b1); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(pos),gl.STATIC_DRAW);
+  const b2=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,b2); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(nor),gl.STATIC_DRAW);
+  return { b1, b2, n:pos.length/3, mode: mode ?? gl.TRIANGLES }; }
+function cubeMesh(){ const P=[],N=[]; const f=(n,u,v)=>{ const c=(a,b)=>[n[0]*.5+u[0]*a+v[0]*b, n[1]*.5+u[1]*a+v[1]*b, n[2]*.5+u[2]*a+v[2]*b];
+    const q=[c(-.5,-.5),c(.5,-.5),c(.5,.5),c(-.5,-.5),c(.5,.5),c(-.5,.5)]; q.forEach(p=>{P.push(...p); N.push(...n);}); };
+  f([1,0,0],[0,1,0],[0,0,1]); f([-1,0,0],[0,0,1],[0,1,0]); f([0,1,0],[0,0,1],[1,0,0]); f([0,-1,0],[1,0,0],[0,0,1]); f([0,0,1],[1,0,0],[0,1,0]); f([0,0,-1],[0,1,0],[1,0,0]);
+  return mesh(P,N); }
+function cylMesh(seg=36){ const P=[],N=[]; for(let i=0;i<seg;i++){ const a0=i/seg*2*Math.PI, a1=(i+1)/seg*2*Math.PI; const c0=Math.cos(a0),s0=Math.sin(a0),c1=Math.cos(a1),s1=Math.sin(a1);
+    P.push(c0,s0,0, c1,s1,0, c1,s1,1,  c0,s0,0, c1,s1,1, c0,s0,1); N.push(c0,s0,0, c1,s1,0, c1,s1,0, c0,s0,0, c1,s1,0, c0,s0,0);
+    P.push(0,0,1, c0,s0,1, c1,s1,1); N.push(0,0,1, 0,0,1, 0,0,1); P.push(0,0,0, c1,s1,0, c0,s0,0); N.push(0,0,-1, 0,0,-1, 0,0,-1); }
+  return mesh(P,N); }
+const CUBE = cubeMesh(), CYL = cylMesh();
+function gridMesh(){ const P=[],N=[]; for(let x=BOX.xmin;x<=BOX.xmax;x+=100){ P.push(x,BOX.ymin,0.6, x,BOX.ymax,0.6); N.push(0,0,1,0,0,1); }
+  for(let y=-500;y<=200;y+=100){ P.push(BOX.xmin,y,0.6, BOX.xmax,y,0.6); N.push(0,0,1,0,0,1); } return mesh(P,N,gl.LINES); }
+const GRID = gridMesh();
+const FRAME = (()=>{ const y=BOX.ymin-0.5, P=[BOX.xmin,y,0, BOX.xmax,y,0, BOX.xmax,y,0, BOX.xmax,y,750, BOX.xmax,y,750, BOX.xmin,y,750, BOX.xmin,y,750, BOX.xmin,y,0]; return mesh(P, P.map(()=>0), gl.LINES); })();
+let traceBuf = gl.createBuffer(), traceN = 0, tracePts = [];
+
+function hex(c, a=1){ const n=parseInt(c.slice(1),16); return [(n>>16&255)/255,(n>>8&255)/255,(n&255)/255,a]; }
+let VP = M4.I();
+function draw(m, model, color, lit=1){
+  gl.bindBuffer(gl.ARRAY_BUFFER, m.b1); gl.enableVertexAttribArray(loc.aP); gl.vertexAttribPointer(loc.aP,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, m.b2); gl.enableVertexAttribArray(loc.aN); gl.vertexAttribPointer(loc.aN,3,gl.FLOAT,false,0,0);
+  gl.uniformMatrix4fv(loc.uMVP,false,new Float32Array(M4.mul(VP,model))); gl.uniformMatrix3fv(loc.uNM,false,new Float32Array(M4.normal(model)));
+  gl.uniform4fv(loc.uC, color); gl.uniform1f(loc.uLit, lit); gl.drawArrays(m.mode, 0, m.n);
+}
+
+// ---------- camera ----------
+const cam = { az:-28, el:22, dist:2200, target:[0,-180,280] };
+const CAM0 = JSON.parse(JSON.stringify(cam));
+function camPos(){ const a=cam.az*D2R, e=cam.el*D2R, asp=canvas.clientWidth/Math.max(1,canvas.clientHeight), d=cam.dist*Math.max(1, 1.35/asp);
+  return [cam.target[0]+d*Math.cos(e)*Math.cos(a), cam.target[1]+d*Math.cos(e)*Math.sin(a), cam.target[2]+d*Math.sin(e)]; }
+
+// ---------- scene draw ----------
+const q = {}; JOINTS.forEach(j => q[j.id] = j.val);
+let showWalls = true;
+function render(){
+  const dpr = Math.min(window.devicePixelRatio||1, 2);
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w*dpr) || canvas.height !== Math.round(h*dpr)) { canvas.width = Math.round(w*dpr); canvas.height = Math.round(h*dpr); }
+  gl.viewport(0,0,canvas.width,canvas.height);
+  gl.clearColor(0.965,0.969,0.976,1); gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(true);
+  const eye = camPos();
+  VP = M4.mul(M4.persp(38*D2R, canvas.width/canvas.height, 20, 20000), M4.look(eye, cam.target, [0,0,1]));
+  const l1 = (()=>{ const v=[eye[0]-cam.target[0]+300, eye[1]-cam.target[1]-500, eye[2]-cam.target[2]+1200]; const l=Math.hypot(...v); return v.map(x=>x/l); })();
+  gl.uniform3fv(loc.uL1, l1); gl.uniform3fv(loc.uL2, [0.5,0.7,0.3]);
+
+  // floor and grid
+  draw(CUBE, M4.mul(M4.T(0,(BOX.ymin+BOX.ymax)/2,-6), M4.S(900,760,12)), hex('#C9CED6'));
+  draw(GRID, M4.I(), hex('#AEB4BE'), 0);
+  // back wall (opaque, it carries the cable bulkhead)
+  draw(CUBE, M4.mul(M4.T(0,206,375), M4.S(900,12,750)), hex('#8B93A0'));
+  draw(CUBE, M4.mul(M4.T(0,199,300), M4.S(160,2,110)), hex('#374151'));     // sealed cable bulkhead plate
+
+  const F = jointFrames(q);
+  for (const b of BOXES) draw(CUBE, boxModel(F[b[0]], b), hex(b[7]));
+  for (const c of CYLS) draw(CYL, cylModel(F[c[0]], c), hex(c[7]));
+  for (const Ff of F.fingers) for (const b of FINGER_BOXES) draw(CUBE, fingerModel(Ff, b), hex(b[6]));
+
+  // tip trace
+  const tip = M4.pt(F[5], TIP_LOCAL);
+  if (document.getElementById('trace').checked) {
+    const last = tracePts.length ? tracePts.slice(-3) : null;
+    if (!last || Math.hypot(tip[0]-last[0], tip[1]-last[1], tip[2]-last[2]) > 2) { tracePts.push(...tip); if (tracePts.length > 3*4000) tracePts.splice(0,3); }
+    if (tracePts.length >= 6) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, traceBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(tracePts), gl.DYNAMIC_DRAW);
+      const tm = { b1:traceBuf, b2:traceBuf, n:tracePts.length/3, mode:gl.LINE_STRIP }; draw(tm, M4.I(), hex('#E8590C'), 0);
+    }
+  }
+  // translucent walls last
+  if (showWalls) {
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    // cutaway: a wall is drawn only when the camera is on the far side of it (it never blocks the view)
+    if (eye[0] > -456) draw(CUBE, M4.mul(M4.T(-456,-180,375), M4.S(12,760,750)), hex('#9CA3AF',0.16));
+    if (eye[0] <  456) draw(CUBE, M4.mul(M4.T(456,-180,375), M4.S(12,760,750)), hex('#9CA3AF',0.16));
+    if (eye[2] <  756) draw(CUBE, M4.mul(M4.T(0,-180,756), M4.S(900,760,12)), hex('#9CA3AF',0.10));
+    if (eye[1] > -566) { draw(CUBE, M4.mul(M4.T(0,-566,375), M4.S(900,12,750)), hex('#93C5FD',0.20));   // front window
+      for (const x of [-220,220]) draw(CYL, M4.mul(M4.T(x,-558,380), M4.mul(M4.Rx(Math.PI/2), M4.S(102,102,16))), hex('#1F2937',0.35)); } // glove ports
+    // window outline is always shown so the front boundary stays visible
+    draw(FRAME, M4.I(), hex('#2563EB'), 0);
+    gl.depthMask(true); gl.disable(gl.BLEND);
+  }
+  return { F, tip };
+}
+
+// ---------- UI ----------
+const sl = document.getElementById('sliders');
+JOINTS.forEach(j => {
+  const d = document.createElement('div'); d.className = 'row';
+  d.innerHTML = `<label for="${j.id}">${j.name}<span class="v" id="${j.id}v"></span></label>
+    <input type="range" id="${j.id}" min="${j.min}" max="${j.max}" step="${j.id==='j3'?1:0.5}" value="${j.val}"><small>${j.note} · range ${j.min} to ${j.max}${j.unit}</small>`;
+  sl.appendChild(d);
+  d.querySelector('input').addEventListener('input', e => { q[j.id] = +e.target.value; stopTour(); update(); });
+});
+const pr = document.getElementById('presets');
+Object.keys(PRESETS).forEach(k => { const b=document.createElement('button'); b.textContent=k; b.onclick=()=>{ stopTour(); animateTo(PRESETS[k]); }; pr.appendChild(b); });
+document.getElementById('resetView').onclick = () => { Object.assign(cam, JSON.parse(JSON.stringify(CAM0))); update(); };
+document.getElementById('trace').onchange = e => { if (!e.target.checked) tracePts = []; update(); };
+document.getElementById('walls').onchange = e => { showWalls = e.target.checked; update(); };
+
+function syncSliders(){ JOINTS.forEach(j => { document.getElementById(j.id).value = q[j.id];
+  document.getElementById(j.id+'v').textContent = (j.id==='j3'||j.id==='g' ? Math.round(q[j.id]) : (+q[j.id]).toFixed(1)) + j.unit; }); }
+function update(){
+  syncSliders();
+  const { F, tip } = render();
+  const reach = Math.hypot(tip[0]-0, tip[1]-80);
+  document.getElementById('tip').innerHTML =
+    `x ${tip[0].toFixed(0)} mm · y ${tip[1].toFixed(0)} mm · z ${tip[2].toFixed(0)} mm<br>` +
+    `Horizontal reach from base axis: ${reach.toFixed(0)} mm<br>Height above floor: ${tip[2].toFixed(0)} mm`;
+  const hits = envelopeCheck(F); const st = document.getElementById('status');
+  if (hits.length) { st.className='bad'; st.textContent = 'Outside the glovebox envelope: ' + hits.join(', '); }
+  else { st.className='ok'; st.textContent = 'Inside the glovebox envelope'; }
+  window.__state = { q:{...q}, tip, hits };
+}
+
+// smooth pose moves and the tour
+let anim = null, tourOn = false, tourIdx = 0;
+function animateTo(target, ms=1400, done){
+  const from = {...q}, t0 = performance.now();
+  cancelAnimationFrame(anim);
+  const step = t => { let u = Math.min((t-t0)/ms, 1); u = u<.5 ? 2*u*u : 1-Math.pow(-2*u+2,2)/2;
+    for (const k in target) q[k] = from[k] + (target[k]-from[k])*u; update();
+    if (u < 1) anim = requestAnimationFrame(step); else if (done) done(); };
+  anim = requestAnimationFrame(step);
+}
+const tourBtn = document.getElementById('tour');
+function stopTour(){ if (tourOn) { tourOn=false; tourBtn.textContent='Play pose tour'; } }
+function tourNext(){ if (!tourOn) return; const keys = Object.keys(PRESETS); animateTo(PRESETS[keys[tourIdx++ % keys.length]], 1800, () => setTimeout(tourNext, 700)); }
+tourBtn.onclick = () => { if (tourOn) { stopTour(); cancelAnimationFrame(anim); return; } tourOn = true; tourBtn.textContent='Stop tour'; tourNext(); };
+
+// orbit / pan / zoom (mouse and touch via pointer events)
+const ptrs = new Map(); let pinch0 = null;
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, {x:e.clientX, y:e.clientY, pan: e.button===2 || e.shiftKey}); });
+canvas.addEventListener('pointerup', e => { ptrs.delete(e.pointerId); pinch0 = null; });
+canvas.addEventListener('pointercancel', e => { ptrs.delete(e.pointerId); pinch0 = null; });
+canvas.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+  if (ptrs.size === 2) { const [a,b] = [...ptrs.values()]; const d = Math.hypot(a.x-b.x, a.y-b.y);
+    if (pinch0) cam.dist = Math.min(6000, Math.max(500, cam.dist * pinch0 / d)); pinch0 = d; update(); return; }
+  if (p.pan) { const a = cam.az*D2R, s = cam.dist/900;
+    cam.target[0] += (-Math.sin(a)*dx) * s * -1; cam.target[1] += (Math.cos(a)*dx) * s * -1; cam.target[2] += dy * s; }
+  else { cam.az -= dx*0.35; cam.el = Math.min(85, Math.max(-5, cam.el + dy*0.3)); }
+  update();
+});
+canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = Math.min(6000, Math.max(500, cam.dist * Math.exp(e.deltaY*0.001))); update(); }, { passive:false });
+window.addEventListener('resize', update);
+window.__setPose = p => { Object.assign(q, p); update(); return window.__state; };
+update();
+</script>
+</body>
+</html>

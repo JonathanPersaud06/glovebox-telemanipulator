@@ -1,0 +1,10 @@
+{
+	"autodeskProduct": "Fusion",
+	"type": "script",
+	"author": "",
+	"description": {
+		"": "Builds the glovebox telemanipulator arm as native solids with 5 joints and limits."
+	},
+	"supportedOS": "windows|mac",
+	"editEnabled": true
+}

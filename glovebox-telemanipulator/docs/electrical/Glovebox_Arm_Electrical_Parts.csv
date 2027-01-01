@@ -1,0 +1,39 @@
+Ref,Qty,Description,Spec / example part,Sheet,Notes
+J1,1,AC inlet,IEC C14 with switch + fuse holder,2,8 A time-delay fuse
+PS1,1,Power supply,12 V DC 50 A (600 W) enclosed,2,
+CB1,1,Main DC breaker,50 A,2,
+K2,1,Main contactor,12 V coil; >=60 A DC contacts,2,
+K1,1,Safety relay,12 V coil DPDT,2,
+S1,1,E-stop,Red mushroom; latching; 2 NC contacts,2,
+S2,1,Start button,Momentary NO,2,
+D1-D2,2,Flyback diode,1N4007,2,
+C1-C2,2,Bulk capacitor,4700 uF 25 V electrolytic,2,
+FB1,1,Fuse block,6-way ATO/ATC blade with 0 V bus,2,
+F1 F3,2,Blade fuse,30 A ATO,2,
+F2,1,Blade fuse,40 A ATO,2,
+F4-F6,3,Blade fuse,20 A ATO,2,
+F7,1,Inline fuse,5 A,2,
+F8,1,Inline fuse,2 A,2,
+U1,1,Buck converter,12 V to 5 V 3 A (6-24 V in),2,
+M1-M6,6,Motor controller,REV SPARK MAX REV-11-2158,3,Already in BOM
+MOT1-MOT6,6,Motor,REV NEO 2.0 REV-21-1653,3,Already in BOM
+BRK,1,Brake cartridge,REV-21-2131 (J2 only),3,Mechanical; no wiring
+ENC1-ENC6,6,Absolute encoder,AS5600 breakout + diametric magnet,3,
+U2,1,Microcontroller,ESP32-DevKitC V4 (WROOM-32E),4,
+U3-U4,2,Level shifter,74AHCT125 (DIP-14),4,
+U5,1,I2C mux,TCA9548A breakout,4,
+R1-R6,6,Resistor,100 ohm,4,PWM series
+R7-R8,2,Resistor,4.7 kohm,4,I2C pull-ups
+R9,1,Resistor,10 kohm,4,E-stop sense pull-up
+R10,1,Resistor,10 kohm,4,Divider top
+R11,1,Resistor,2.7 kohm,4,Divider bottom
+R12-R17,6,Resistor,10 kohm,4,PWM input pull-downs (fail-safe)
+GP1,1,Gamepad,Wired Xbox 360 / One controller,4,Recycled
+PC1,1,Laptop,Any laptop with Python 3,4,Existing
+U6,1,USB isolator,Full-speed USB isolator with >=300 mA isolated 5 V out,4,
+C3-C6,4,Capacitor,100 nF ceramic,4,E-stop filter + IC decoupling
+-,1,Wire,8 AWG red + black,2,Main runs
+-,1,Wire,12 AWG red + black,2,Branches
+-,1,Wire,18 AWG,2,Control
+-,1,Cable,24 AWG 4-core shielded,3-4,Encoders
+-,18,Connector housing + contact,Anderson Powerpole 45 A (3 per motor),3,
