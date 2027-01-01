@@ -34,6 +34,8 @@
   #status.ok { background:#ECFDF5; color:#065F46; }
   #status.bad { background:#FEF2F2; color:#991B1B; }
   .note { font-size:11.5px; color:var(--muted); line-height:1.5; margin-top:14px; }
+  a.linkbtn { font-size:12.5px; padding:6px 10px; border:1px solid var(--line); border-radius:6px; color:var(--ink); text-decoration:none; }
+  a.linkbtn:hover { border-color:var(--accent); color:var(--accent); }
   .check { font-size:13px; display:flex; align-items:center; gap:6px; margin-top:8px; }
   @media (max-width: 760px) { #app { flex-direction:column; } #view { height:55vh; flex:none; } #panel { width:auto; border-left:none; border-top:1px solid var(--line); } #banner h1 { font-size:15px; } #banner .tag { font-size:11px; } #hint { display:none; } }
 </style>
@@ -62,6 +64,8 @@
     <h2>Gripper tip</h2>
     <div class="readout" id="tip"></div>
     <div id="status"></div>
+    <h2>Project</h2>
+    <div class="btns"><a class="linkbtn" id="docLink" href="docs/DESIGN.md">Design document</a><a class="linkbtn" id="repoLink" href="README.md">Repository</a></div>
     <p class="note">Dimensions come from the native Fusion 360 model (mm, Z up; floor z = 0; back wall inner face y = +200; the arm reaches toward the glove ports at −Y). Glovebox interior 900 × 760 × 750 mm. The envelope check tests the corners of each arm part against the box walls; self-collision and cable behavior are covered by the Fusion motion study, not here.</p>
     <p class="note"><b>What this viewer shows:</b> the joint limits alone do not keep the arm inside the box. Level and straight ahead, J3 past about 170 mm puts the fingertips through the window plane, and yaw past about 70° with the arm level reaches a side wall. The controller's pose-dependent soft limits (encoder check in the ESP32 loop) are what keep the arm inside the box.</p>
   </div>
@@ -342,6 +346,12 @@ canvas.addEventListener('pointermove', e => {
 });
 canvas.addEventListener('wheel', e => { e.preventDefault(); cam.dist = Math.min(6000, Math.max(500, cam.dist * Math.exp(e.deltaY*0.001))); update(); }, { passive:false });
 window.addEventListener('resize', update);
+// On GitHub Pages, send the project links to github.com, where Markdown renders properly
+(() => { const h = location.hostname;
+  if (h.endsWith('.github.io')) { const user = h.split('.')[0], repo = location.pathname.split('/').filter(Boolean)[0] || h;
+    const base = `https://github.com/${user}/${repo}`;
+    document.getElementById('docLink').href = base + '/blob/main/docs/DESIGN.md';
+    document.getElementById('repoLink').href = base; } })();
 window.__setPose = p => { Object.assign(q, p); update(); return window.__state; };
 update();
 </script>
